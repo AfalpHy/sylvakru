@@ -89,6 +89,14 @@ Future<void> main() async {
     layersManager.switchRootLayer(sidebarDefaultItemNotifier.value);
   }
 
+  WidgetsBinding.instance.addPersistentFrameCallback((_) {
+    if (!immersiveWideLayoutNotifier.value) {
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(statusBarIconBrightness: Brightness.light),
+      );
+    }
+  });
+
   runApp(
     ListenableBuilder(
       listenable: Listenable.merge([
@@ -98,15 +106,6 @@ Future<void> main() async {
         lightHoverFocusColorNotifier,
       ]),
       builder: (context, child) {
-        if (!immersiveWideLayoutNotifier.value) {
-          WidgetsBinding.instance.addPersistentFrameCallback((_) {
-            SystemChrome.setSystemUIOverlayStyle(
-              const SystemUiOverlayStyle(
-                statusBarIconBrightness: Brightness.light,
-              ),
-            );
-          });
-        }
         return MaterialApp(
           locale: localeNotifier.value,
           supportedLocales: AppLocalizations.supportedLocales,
