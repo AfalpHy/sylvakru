@@ -289,12 +289,13 @@ Future<void> setParsedLyrics(MyAudioMetadata song) async {
 Future<String> _readSidecarLyrics(MyAudioMetadata song) async {
   final path = song.path!;
   final base = path.substring(0, path.lastIndexOf('.'));
+  var useCache = true;
 
   for (final ext in const ['.lrc', '.ttml', '.xml']) {
     late File file;
     if (sourceType == .webdav) {
       file = File(song.lrcPath!);
-      if (!await file.exists()) {
+      if (!useCache || !await file.exists()) {
         final downloaded =
             await webdavClient?.download(
               remotePath: '$base$ext',
@@ -316,6 +317,8 @@ Future<String> _readSidecarLyrics(MyAudioMetadata song) async {
     if (lyrics.trim().isNotEmpty) {
       return lyrics;
     }
+    // WebDAV 的各个扩展名共用同一个缓存路径，空内容不能复用。
+    useCache = false;
   }
 
   return '';
