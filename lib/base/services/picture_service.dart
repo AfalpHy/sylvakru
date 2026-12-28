@@ -24,6 +24,8 @@ class MyPicture {
   String path = '';
   Color? color;
   Color? lowerLuminance;
+  Future<Color>? _pendingColor;
+  int _colorRevision = 0;
 
   final changeNotifier = ValueNotifier(0);
 
@@ -56,6 +58,8 @@ class MyPicture {
     isExist = false;
     color = null;
     lowerLuminance = null;
+    _colorRevision++;
+    _pendingColor = null;
     pictureLoadScheduler.resetPicture(this);
   }
 }
@@ -109,29 +113,36 @@ Future<void> _loadPicture(MyPicture picture) async {
   picture.isLoaded = true;
 }
 
-Future<Color> computeColor(MyPicture? picture) async {
-  if (picture?.color != null) {
-    return picture!.color!;
-  }
-  Uint8List? bytes;
-  if (picture != null) {
-    await loadPictureSafe(picture);
-  }
+Future<Color> computeColor(MyPicture? picture) {
+  if (picture == null) return Future.value(Colors.grey);
+  if (picture.color != null) return Future.value(picture.color!);
 
-  if (picture?.isExist == true) {
-    File pictureFile = File(picture!.path);
+  final revision = picture._colorRevision;
+  return picture._pendingColor ??= _readColor(picture, revision).whenComplete(
+    () {
+      if (picture._colorRevision == revision) picture._pendingColor = null;
+    },
+  );
+}
+
+Future<Color> _readColor(MyPicture picture, int revision) async {
+  await loadPictureSafe(picture);
+
+  Uint8List? bytes;
+  if (picture.isExist) {
+    File pictureFile = File(picture.path);
     if (await pictureFile.exists()) {
       bytes = await pictureFile.readAsBytes();
     }
   }
 
-  if (bytes == null) {
-    picture?.color = Colors.grey;
-    return Colors.grey;
+  final color = bytes == null
+      ? Colors.grey
+      : await _calculateAverageColor(bytes);
+  if (picture._colorRevision != revision) {
+    return color;
   }
-
-  final color = await _calculateAverageColor(bytes);
-  picture!.color = color;
+  picture.color = color;
 
   double r = color.r;
   double g = color.g;
