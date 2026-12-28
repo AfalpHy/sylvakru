@@ -196,37 +196,69 @@ String _elementText(XmlElement element) {
 /// flattened to their innermost timed children without duplicating text.
 List<LyricToken> _collectTimedTokens(XmlElement node) {
   final tokens = <LyricToken>[];
+  var pendingText = '';
 
-  for (final child in node.children.whereType<XmlElement>()) {
-    if (child.name.local == 'br') {
+  for (final child in node.children) {
+    if (child is XmlText) {
+      pendingText += child.value;
       continue;
     }
-    final beginAttr = child.getAttribute('begin');
-    if (child.name.local == 'span' && beginAttr != null) {
-      final begin = parseTtmlTime(beginAttr);
-      if (begin == null) {
-        continue;
-      }
-      final nested = _collectTimedTokens(child);
-      if (nested.isNotEmpty) {
-        tokens.addAll(nested);
-        continue;
-      }
-      final text = _normalizeWhitespace(_elementText(child));
-      if (text.trim().isEmpty) {
+    if (child is! XmlElement) {
+      continue;
+    }
+    if (child.name.local == 'br') {
+      pendingText += ' ';
+      continue;
+    }
+
+    final nested = _collectTimedTokens(child);
+    if (nested.isEmpty) {
+      final beginAttr = child.getAttribute('begin');
+      final begin = child.name.local == 'span' && beginAttr != null
+          ? parseTtmlTime(beginAttr)
+          : null;
+      final text = _elementText(child);
+      if (begin == null || text.trim().isEmpty) {
+        pendingText += text;
         continue;
       }
       final endAttr = child.getAttribute('end');
-      tokens.add(
+      nested.add(
         LyricToken(
           begin,
-          text,
+          _normalizeWhitespace(text),
           endAttr != null ? parseTtmlTime(endAttr) : null,
         ),
       );
-    } else {
-      tokens.addAll(_collectTimedTokens(child));
     }
+
+    // 未计时文字并入相邻的逐字歌词，不额外生成时间点。
+    if (pendingText.isNotEmpty) {
+      final first = nested.first;
+      if ((tokens.isEmpty && node.name.local == 'p') ||
+          (tokens.isNotEmpty && tokens.last.text.endsWith(' '))) {
+        pendingText = pendingText.trimLeft();
+      }
+      nested.first = LyricToken(
+        first.start,
+        _normalizeWhitespace(pendingText + first.text),
+        first.end,
+      );
+      pendingText = '';
+    }
+    tokens.addAll(nested);
+  }
+
+  if (node.name.local == 'p') {
+    pendingText = pendingText.trimRight();
+  }
+  if (tokens.isNotEmpty && pendingText.isNotEmpty) {
+    final last = tokens.last;
+    tokens.last = LyricToken(
+      last.start,
+      _normalizeWhitespace(last.text + pendingText),
+      last.end,
+    );
   }
 
   return tokens;

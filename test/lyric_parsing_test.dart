@@ -241,6 +241,18 @@ void main() {
       expect(result.lines.first.tokens[2].end, const Duration(seconds: 3));
     });
 
+    test('保留逐字标签之间的文字、空格和行尾标点', () {
+      final result = parseTtml('''
+<tt><body><div>
+  <p begin="0s" end="3s"><span begin="0s">Blue</span>, a <span begin="1s">sky</span>!</p>
+</div></body></tt>
+''');
+
+      final tokens = result.lines.single.tokens;
+      expect(tokens.map((t) => t.text).join(), 'Blue, a sky!');
+      expect(tokens.map((t) => t.start.inSeconds), [0, 1]);
+    });
+
     test('flattens nested background-vocal spans without duplicating text', () {
       final result = parseTtml('''
 <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
