@@ -26,7 +26,7 @@ import 'package:sylvakru/base/data/playlist.dart';
 import 'package:sylvakru/base/widgets/seekbar.dart';
 import 'package:sylvakru/base/utils/metadata_utils.dart';
 import 'package:smooth_corner/smooth_corner.dart';
-import 'package:text_scroll/text_scroll.dart';
+import 'package:sylvakru/base/widgets/scrolling_title.dart';
 
 class PortraitLyricsPage extends StatefulWidget {
   const PortraitLyricsPage({super.key});
@@ -220,33 +220,23 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
                               child: Column(
                                 crossAxisAlignment: .start,
                                 children: [
-                                  TextScroll(
+                                  ScrollingTitle(
                                     getTitle(currentSong),
-                                    velocity: const Velocity(
-                                      pixelsPerSecond: Offset(40, 0),
-                                    ),
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 20,
                                       color: lyricsPageHighlightTextColor.value,
                                       overflow: .ellipsis,
                                     ),
-                                    intervalSpaces: 10,
-                                    pauseBetween: Duration(seconds: 2),
                                   ),
                                   SizedBox(height: 10),
-                                  TextScroll(
+                                  ScrollingTitle(
                                     '${getArtist(currentSong)} - ${getAlbum(currentSong)}',
-                                    velocity: const Velocity(
-                                      pixelsPerSecond: Offset(40, 0),
-                                    ),
                                     style: TextStyle(
                                       fontSize: 14,
                                       color: lyricsPageForegroundColor.value,
                                       overflow: .ellipsis,
                                     ),
-                                    intervalSpaces: 10,
-                                    pauseBetween: Duration(seconds: 2),
                                   ),
                                 ],
                               ),
@@ -272,15 +262,10 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
                                 if (!value) {
                                   return Text(data, style: textStyle);
                                 }
-                                return TextScroll(
+                                return ScrollingTitle(
                                   textAlign: .center,
                                   data,
-                                  velocity: const Velocity(
-                                    pixelsPerSecond: Offset(40, 0),
-                                  ),
                                   style: textStyle,
-                                  intervalSpaces: 10,
-                                  pauseBetween: Duration(seconds: 2),
                                 );
                               },
                             ),
@@ -304,15 +289,10 @@ class _PortraitLyricsPageState extends State<PortraitLyricsPage> {
                                 if (!value) {
                                   return Text(data, style: textStyle);
                                 }
-                                return TextScroll(
+                                return ScrollingTitle(
                                   textAlign: .center,
                                   data,
-                                  velocity: const Velocity(
-                                    pixelsPerSecond: Offset(40, 0),
-                                  ),
                                   style: textStyle,
-                                  intervalSpaces: 10,
-                                  pauseBetween: Duration(seconds: 2),
                                 );
                               },
                             ),
