@@ -82,15 +82,17 @@ class LyricGlideWave extends ChangeNotifier {
       delayMs = maxDelayMs;
     }
     final sampleTime = now - Duration(milliseconds: delayMs);
-    var delayed = _samples.first.$2;
-    for (final (at, error) in _samples) {
-      if (at <= sampleTime) {
-        delayed = error;
+    var low = 0;
+    var high = _samples.length;
+    while (low + 1 < high) {
+      final mid = (low + high) ~/ 2;
+      if (_samples[mid].$1 <= sampleTime) {
+        low = mid;
       } else {
-        break;
+        high = mid;
       }
     }
-    return delayed - current;
+    return _samples[low].$2 - current;
   }
 }
 
@@ -634,21 +636,43 @@ class KaraokeTextState extends State<KaraokeText>
     with SingleTickerProviderStateMixin {
   late final Ticker ticker;
 
-  Duration displayPosition = Duration.zero;
-  DateTime lastSyncTime = DateTime.now();
+  late Duration _position;
+  Duration _lastTick = Duration.zero;
+  int _firstUnfinished = 0;
 
-  late Color textColor;
+  late final List<ValueNotifier<double>> _progress;
+  Color get textColor => widget.isDesktopLyrics
+      ? Colors.white
+      : viewModeNotifier.value == .mini
+      ? miniViewHighlightTextColor.value
+      : lyricsPageHighlightTextColor.value;
+
+  void _updateProgress(Duration elapsed) {
+    _position += elapsed - _lastTick;
+    _lastTick = elapsed;
+    final tokens = widget.line.tokens;
+    for (var i = _firstUnfinished; i < tokens.length; i++) {
+      final start = tokens[i].start;
+      final end = tokens[i].end ?? start;
+      _progress[i].value = _position <= start
+          ? 0
+          : _position >= end
+          ? 1
+          : (_position - start).inMicroseconds / (end - start).inMicroseconds;
+      if (i == _firstUnfinished && _progress[i].value == 1) {
+        _firstUnfinished++;
+      }
+    }
+    // 间奏期间保留末字高亮，整句完成后不再请求动画帧。
+    if (_firstUnfinished == tokens.length && ticker.isActive) ticker.stop();
+  }
 
   void _playStateListener() {
-    if (isPlayingNotifier.value) {
-      lastSyncTime = DateTime.now();
-      if (!ticker.isActive) {
-        ticker.start();
-      }
-    } else {
-      if (ticker.isActive) {
-        ticker.stop();
-      }
+    if (!isPlayingNotifier.value) {
+      if (ticker.isActive) ticker.stop();
+    } else if (!ticker.isActive && _firstUnfinished < _progress.length) {
+      _lastTick = Duration.zero;
+      ticker.start();
     }
   }
 
@@ -656,33 +680,28 @@ class KaraokeTextState extends State<KaraokeText>
   void initState() {
     super.initState();
 
-    displayPosition = widget.position;
-    ticker = createTicker((_) {
-      final now = DateTime.now();
-
-      setState(() {
-        displayPosition += now.difference(lastSyncTime);
-        lastSyncTime = now;
-      });
-    });
-
+    _position =
+        widget.position +
+        Duration(
+          milliseconds: currentSongNotifier.value?.lyricsTimeOffset ?? 0,
+        );
+    _progress = List.generate(
+      widget.line.tokens.length,
+      (_) => ValueNotifier<double>(0),
+    );
+    ticker = createTicker(_updateProgress);
+    _updateProgress(Duration.zero);
     isPlayingNotifier.addListener(_playStateListener);
-
-    if (isPlayingNotifier.value) {
-      ticker.start();
-    }
-
-    textColor = widget.isDesktopLyrics
-        ? Colors.white
-        : viewModeNotifier.value == .mini
-        ? miniViewHighlightTextColor.value
-        : lyricsPageHighlightTextColor.value;
+    _playStateListener();
   }
 
   @override
   void dispose() {
     isPlayingNotifier.removeListener(_playStateListener);
     ticker.dispose();
+    for (final progress in _progress) {
+      progress.dispose();
+    }
     super.dispose();
   }
 
@@ -695,29 +714,16 @@ class KaraokeTextState extends State<KaraokeText>
     };
     return RichText(
       textAlign: textAlign,
-      text: TextSpan(children: widget.line.tokens.map(buildTokenSpan).toList()),
+      text: TextSpan(
+        children: [
+          for (var i = 0; i < _progress.length; i++)
+            buildTokenSpan(widget.line.tokens[i], _progress[i]),
+        ],
+      ),
     );
   }
 
-  InlineSpan buildTokenSpan(LyricToken token) {
-    final start = token.start;
-    final end = token.end;
-
-    double progress;
-    final position =
-        displayPosition +
-        Duration(
-          milliseconds: currentSongNotifier.value?.lyricsTimeOffset ?? 0,
-        );
-    if (position <= start) {
-      progress = 0;
-    } else if (position >= end!) {
-      progress = 1;
-    } else {
-      progress =
-          (position - start).inMilliseconds / (end - start).inMilliseconds;
-    }
-
+  InlineSpan buildTokenSpan(LyricToken token, ValueNotifier<double> progress) {
     final style = TextStyle(
       fontSize: widget.fontSize,
       fontWeight: lyricsFontWeightNotifier.value,
@@ -727,36 +733,53 @@ class KaraokeTextState extends State<KaraokeText>
     return WidgetSpan(
       alignment: PlaceholderAlignment.baseline,
       baseline: TextBaseline.alphabetic,
-      child: Stack(
-        children: [
-          Text(
-            token.text,
-            style: TextStyle(
-              fontSize: widget.fontSize,
-              color: Colors.transparent,
-              shadows: widget.isDesktopLyrics
-                  ? [
-                      Shadow(
-                        offset: Offset(2, 2),
-                        blurRadius: isMobile ? 5 : 1,
-                        color: isMobile ? Colors.black87 : Colors.black54,
-                      ),
-                    ]
-                  : null,
-            ),
-          ),
-          ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (bounds) {
-              final p = progress.clamp(0.0, 1.0);
-              return LinearGradient(
-                colors: [textColor, textColor.withAlpha(128)],
-                stops: [p, p],
-              ).createShader(Rect.fromLTWH(0, 0, bounds.width, bounds.height));
-            },
-            child: Text(token.text, style: style),
-          ),
-        ],
+      // 未唱和已唱的字直接绘制，只为正在变色的字合成渐变遮罩。
+      child: ValueListenableBuilder<double>(
+        valueListenable: progress,
+        child: Text(token.text, style: style),
+        builder: (context, value, child) {
+          final Widget word;
+          if (value == 0) {
+            word = Text(
+              token.text,
+              style: style.copyWith(color: textColor.withAlpha(128)),
+            );
+          } else if (value == 1) {
+            word = child!;
+          } else {
+            // 隔离逐帧变化的遮罩，避免把整行文字和翻译一起重绘。
+            word = RepaintBoundary(
+              child: ShaderMask(
+                blendMode: BlendMode.srcIn,
+                shaderCallback: (bounds) => LinearGradient(
+                  colors: [textColor, textColor.withAlpha(128)],
+                  stops: [value, value],
+                ).createShader(bounds),
+                child: child,
+              ),
+            );
+          }
+          if (!widget.isDesktopLyrics) return word;
+          return Stack(
+            children: [
+              Text(
+                token.text,
+                style: TextStyle(
+                  fontSize: widget.fontSize,
+                  color: Colors.transparent,
+                  shadows: [
+                    Shadow(
+                      offset: Offset(2, 2),
+                      blurRadius: isMobile ? 5 : 1,
+                      color: isMobile ? Colors.black87 : Colors.black54,
+                    ),
+                  ],
+                ),
+              ),
+              word,
+            ],
+          );
+        },
       ),
     );
   }
