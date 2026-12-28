@@ -118,6 +118,7 @@ class LyricsListViewState extends State<LyricsListView>
       ScrollOffsetController();
 
   bool userDragging = false;
+  bool _paused = false;
 
   List<LyricLine> lines = [];
   bool jump = true;
@@ -373,9 +374,13 @@ class LyricsListViewState extends State<LyricsListView>
       case AppLifecycleState.resumed:
         jump = true;
         scroll2CurrentIndex();
-        currentLyricsIndexNotifier.addListener(scroll2CurrentIndex);
+        if (_paused) {
+          _paused = false;
+          currentLyricsIndexNotifier.addListener(scroll2CurrentIndex);
+        }
         break;
       case AppLifecycleState.paused:
+        _paused = true;
         currentLyricsIndexNotifier.removeListener(scroll2CurrentIndex);
         break;
       default:
