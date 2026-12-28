@@ -62,6 +62,7 @@ class LayersManager {
 
   final backgroundChangeNotifier = ValueNotifier(0);
   final switchNotifier = ValueNotifier(0);
+  int _backgroundGeneration = 0;
 
   Widget createPage(Widget layer) {
     final layerInfo = layerInfoMap.putIfAbsent(
@@ -399,6 +400,7 @@ class LayersManager {
   }
 
   Future<void> updateBackground() async {
+    final generation = ++_backgroundGeneration;
     if (topRootLayer == null || viewModeNotifier.value == .bigPicture) {
       return;
     }
@@ -410,13 +412,20 @@ class LayersManager {
       while ((tmpLayer = parentWidgetMap[tmpLayer]) != null) {
         final tmpBgPicture = _getBackgroundPicture(tmpLayer!);
         final tmpBgCoverArtColor = await computeColor(tmpBgPicture);
+        if (generation != _backgroundGeneration) return;
         _updateLayerInfo(tmpLayer, tmpBgPicture, tmpBgCoverArtColor);
       }
     }
 
-    backgroundPicture = _getBackgroundPicture(displayLayer);
-    backgroundCoverArtColor = await computeColor(backgroundPicture);
-    _updateLayerInfo(displayLayer, backgroundPicture, backgroundCoverArtColor);
+    final picture = _getBackgroundPicture(displayLayer);
+    final color = await computeColor(picture);
+    if (generation != _backgroundGeneration ||
+        viewModeNotifier.value == .bigPicture) {
+      return;
+    }
+    backgroundPicture = picture;
+    backgroundCoverArtColor = color;
+    _updateLayerInfo(displayLayer, picture, color);
 
     if (mainPageThemeNotifier.value == .vivid) {
       searchFieldColor.updateColor();
@@ -435,6 +444,7 @@ class LayersManager {
     popDetail('home', executePop: false);
     while (await layersManager.popDetail('settings')) {}
 
+    _backgroundGeneration++;
     layerInfoMap.clear();
     rootLayerMap.clear();
     rootPageMap.clear();
